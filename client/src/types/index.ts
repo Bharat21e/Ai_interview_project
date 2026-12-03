@@ -1,5 +1,5 @@
 export type Difficulty = 'beginner' | 'intermediate' | 'advanced';
-export type InterviewType = 'technical' | 'hr' | 'behavioural' | 'mixed';
+export type InterviewType = 'technical' | 'hr' | 'behavioural' | 'mixed' | 'full';
 export type Status = 'draft' | 'in_progress' | 'completed';
 
 export interface User {
@@ -19,6 +19,7 @@ export interface Interview {
   skills: string[];
   status: Status;
   totalQuestions: number;
+  evaluationMode?: 'live' | 'end';
   currentOrder: number;
   startedAt?: string;
   completedAt?: string;
@@ -31,7 +32,7 @@ export interface Question {
   questionText: string;
   topic: string;
   difficulty: Difficulty;
-  questionType: 'technical' | 'hr' | 'behavioural';
+  questionType: 'technical' | 'hr' | 'behavioural' | 'coding';
   order: number;
   isFollowUp: boolean;
   expectedConcepts?: string[];
@@ -83,7 +84,7 @@ export interface Dashboard {
   recent: Pick<Interview, '_id' | 'role' | 'status' | 'interviewType' | 'difficulty' | 'createdAt'>[];
 }
 
-export interface AdminStats { users: number; admins: number; newToday: number; newThisWeek: number; popularRoles: { role: string; interviews: number; users: number }[]; interviews: number; completed: number; averageScore: number; aiCalls: number; aiFailures: number; aiLast24h: number }
+export interface AdminStats { cacheHits: number; users: number; admins: number; newToday: number; newThisWeek: number; popularRoles: { role: string; interviews: number; users: number }[]; interviews: number; completed: number; averageScore: number; aiCalls: number; aiFailures: number; aiLast24h: number }
 export interface AdminUser { id: string; name: string; email: string; role: 'user' | 'admin'; isActive: boolean; createdAt: string; interviews: number; practised: { role: string; count: number }[]; lastPractice: string | null }
 export interface AdminInterview { _id: string; role: string; interviewType: string; difficulty: string; status: string; createdAt: string; overallScore: number | null; user: { name: string; email: string } | null }
 export interface AdminUsage { daily: { day: string; calls: number; failures: number; avgMs: number }[]; byTask: { task: string; calls: number; failures: number }[] }

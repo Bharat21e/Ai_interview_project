@@ -2,16 +2,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
- * Speech-to-text with the Web Speech API (best in Chrome/Edge). Only text is kept, never audio.
+ * Speech-to-text with the Web Speech API (best in Chrome/Edge, needs internet). Only text is kept, never audio.
  * While "wanted" it restarts itself, because browsers end recognition after short silences.
+ * `interim` is the live text while you are still speaking.
  */
-export function useSpeechRecognition(onFinalText: (text: string) => void) {
+export function useSpeechRecognition(
+  onFinalText: (text: string) => void,
+  opts: { lang?: string; onActivity?: () => void } = {},
+) {
   const recRef = useRef<any>(null);
   const callbackRef = useRef(onFinalText);
   callbackRef.current = onFinalText;
+  const langRef = useRef(opts.lang ?? 'en-IN');
+  langRef.current = opts.lang ?? 'en-IN';
+  const activityRef = useRef(opts.onActivity);
+  activityRef.current = opts.onActivity;
   const wantRef = useRef(false);
   const [supported, setSupported] = useState(false);
   const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -20,26 +29,30 @@ export function useSpeechRecognition(onFinalText: (text: string) => void) {
     setSupported(true);
     const rec = new SR();
     rec.continuous = true;
-    rec.interimResults = false;
-    rec.lang = 'en-US';
+    rec.interimResults = true;
+    rec.lang = langRef.current;
     rec.onresult = (e: any) => {
+      activityRef.current?.(); // you are speaking: tell the room not to treat this as a pause
+      let live = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) {
-          const t = e.results[i][0].transcript.trim();
-          if (t) callbackRef.current(t);
-        }
+        const r = e.results[i];
+        if (r.isFinal) { const t = r[0].transcript.trim(); if (t) callbackRef.current(t); }
+        else live += r[0].transcript;
       }
+      setInterim(live);
     };
     rec.onend = () => {
+      setInterim('');
       if (wantRef.current) { setTimeout(() => { try { rec.start(); } catch { /* already running */ } }, 250); return; }
       setListening(false);
     };
     rec.onerror = (e: any) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        wantRef.current = false;
-        setListening(false);
-        setError('Microphone access is blocked. Allow the microphone in your browser, then try again.');
-      }
+      const fail = (msg: string) => { wantRef.current = false; setListening(false); setError(msg); };
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') fail('Microphone is blocked. Click the lock icon in the address bar, allow Microphone, then refresh.');
+      else if (e.error === 'audio-capture') fail('No microphone found. Connect a microphone and choose it in Windows sound settings.');
+      else if (e.error === 'network') fail('Voice recognition needs internet (Chrome sends your speech to Google). Check your connection.');
+      else if (e.error === 'language-not-supported') fail('This voice language is not supported in your browser. Pick another language.');
+      // "no-speech" and "aborted" are normal: ignore
     };
     recRef.current = rec;
     return () => { wantRef.current = false; rec.abort(); };
@@ -48,16 +61,17 @@ export function useSpeechRecognition(onFinalText: (text: string) => void) {
   const start = useCallback(() => {
     setError('');
     wantRef.current = true;
-    try { recRef.current?.start(); } catch { /* already started */ }
+    try { if (recRef.current) recRef.current.lang = langRef.current; recRef.current?.start(); } catch { /* already started */ }
     setListening(true);
   }, []);
   const stop = useCallback(() => {
     wantRef.current = false;
     try { recRef.current?.stop(); } catch { /* not running */ }
     setListening(false);
+    setInterim('');
   }, []);
 
-  return { supported, listening, error, start, stop };
+  return { supported, listening, interim, error, start, stop };
 }
 
 /** The AI interviewer's voice (speech synthesis). Callbacks let the avatar animate and the app continue when it finishes. */

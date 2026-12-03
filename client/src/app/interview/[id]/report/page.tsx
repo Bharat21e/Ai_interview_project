@@ -59,7 +59,7 @@ function Content() {
                 <p className="font-medium text-ink">{q.isFollowUp && <span className="chip-warn mr-2">Follow-up</span>}{q.questionText}</p>
                 {a.evaluation && <ScoreBadge score={a.evaluation.overallScore} />}
               </div>
-              <div className="rounded-lg bg-slate-50 p-3 text-sm"><p className="mb-1 font-medium">Your answer{a.answerMode === 'voice' ? ' (dictated)' : ''}</p>{a.skipped ? <em>Skipped</em> : a.answerText}</div>
+              <div className="rounded-lg bg-slate-50 p-3 text-sm"><p className="mb-1 font-medium">Your answer{a.answerMode === 'voice' ? ' (dictated)' : ''}</p>{a.skipped ? <em>Skipped</em> : q.questionType === 'coding' ? <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs">{a.answerText}</pre> : a.answerText}</div>
               {a.evaluation && <FeedbackCard ev={a.evaluation} skipped={a.skipped} />}
             </div>
           );

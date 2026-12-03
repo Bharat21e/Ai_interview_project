@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import ProtectedRoute from '@/components/layout/ProtectedRoute';
 import { ErrorBox } from '@/components/ui';
+import { fullPlan } from '@/lib/plan';
 import { interviewApi } from '@/services/api';
 import { useAuth } from '@/store/AuthContext';
 
@@ -11,8 +12,10 @@ const ROLES = ['React Developer', 'MERN Developer', 'JavaScript Developer', 'Nod
 function Content() {
   const { user } = useAuth();
   const router = useRouter();
-  const [form, setForm] = useState({ role: '', difficulty: 'beginner', interviewType: 'mixed', duration: 20, totalQuestions: 5, skills: '', resumeContext: '' });
+  const [form, setForm] = useState({ role: '', difficulty: 'beginner', interviewType: 'mixed', duration: 20, totalQuestions: 5, evaluationMode: 'end', skills: '', resumeContext: '' });
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState(''); // message sent from the interview room when the AI was too slow
+  useEffect(() => { try { const n = sessionStorage.getItem('interviewai:notice'); if (n) { setNotice(n); sessionStorage.removeItem('interviewai:notice'); } } catch { /* ignore */ } }, []);
   const [busy, setBusy] = useState(false);
 
   // Pre-fill from the profile.
@@ -41,6 +44,7 @@ function Content() {
       <form onSubmit={onSubmit} className="panel space-y-5">
         <div><h1>Set up your interview</h1><p className="mt-1 text-sm text-slate-500">The AI interviewer writes questions for exactly this setup.</p></div>
         <ErrorBox message={error} />
+        {notice && <div role="alert" className="alert-error">{notice}</div>}
         <div><label htmlFor="role" className="label">Target role</label>
           <input id="role" list="roles" required className="input" value={form.role} onChange={set('role')} placeholder="e.g. React Developer" />
           <datalist id="roles">{ROLES.map((r) => <option key={r} value={r} />)}</datalist></div>
@@ -49,13 +53,24 @@ function Content() {
             <select id="difficulty" className="input" value={form.difficulty} onChange={set('difficulty')}>
               <option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></select></div>
           <div><label htmlFor="type" className="label">Interview type</label>
-            <select id="type" className="input" value={form.interviewType} onChange={set('interviewType')}>
-              <option value="technical">Technical</option><option value="hr">HR</option><option value="behavioural">Behavioural</option><option value="mixed">Mixed</option></select></div>
+            <select id="type" className="input" value={form.interviewType} onChange={(e) => { const v = e.target.value; setForm((f) => v === 'full' ? { ...f, interviewType: v, totalQuestions: 20, duration: 60, evaluationMode: 'end' } : { ...f, interviewType: v }); }}>
+              <option value="technical">Technical</option><option value="hr">HR</option><option value="behavioural">Behavioural</option><option value="mixed">Mixed</option><option value="full">Full interview (theory + HR + behavioural + coding)</option></select></div>
           <div><label htmlFor="duration" className="label">Time limit (minutes)</label>
             <input id="duration" type="number" min={5} max={120} className="input" value={form.duration} onChange={set('duration')} /></div>
           <div><label htmlFor="count" className="label">Number of questions</label>
             <input id="count" type="number" min={1} max={20} className="input" value={form.totalQuestions} onChange={set('totalQuestions')} /></div>
         </div>
+        {form.interviewType === 'full' && <p className="alert-info sm:col-span-2">Full interview: {Number(form.totalQuestions)} questions ({fullPlan(Number(form.totalQuestions))}). All questions are fetched in one request, and all your answers are scored together at the end.</p>}
+        <div><label htmlFor="mode" className="label">When do you want feedback?</label>
+          <select id="mode" className="input" value={form.evaluationMode} onChange={set('evaluationMode')}>
+            <option value="end">At the end: all answers evaluated together (saves AI requests)</option>
+            <option value="live">After every answer: instant feedback (uses more AI requests)</option>
+          </select>
+          <p className="mt-1 text-xs text-slate-500">
+            {form.evaluationMode === 'end'
+              ? 'Your answers are saved as you go. When you finish, they are sent to the AI in one request and your full report is built from that.'
+              : 'The AI scores each answer right after you give it. Needs one AI request per question.'}
+          </p></div>
         <div><label htmlFor="skills" className="label">Skills to focus on</label>
           <input id="skills" className="input" value={form.skills} onChange={set('skills')} placeholder="React, Node.js, MongoDB (comma separated)" /></div>
         <div><label htmlFor="resume" className="label">Resume or project notes <span className="font-normal text-slate-400">(optional)</span></label>

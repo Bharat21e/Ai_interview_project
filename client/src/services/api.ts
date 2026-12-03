@@ -39,9 +39,12 @@ export const interviewApi = {
   get: (id: string) => request<InterviewDetail>(`/interviews/${id}`),
   start: (id: string) => request<InterviewDetail>(`/interviews/${id}/start`, { method: 'POST' }),
   answer: (id: string, b: { questionId: string; answerText: string; answerMode: 'text' | 'voice'; duration: number; skipped: boolean }) =>
-    request<{ answer: Answer; evaluation: Evaluation }>(`/interviews/${id}/answer`, { method: 'POST', body: b }),
+    request<{ answer: Answer; evaluation: Evaluation | null }>(`/interviews/${id}/answer`, { method: 'POST', body: b }),
   next: (id: string, followUp: boolean) =>
     request<InterviewDetail & { done: boolean }>(`/interviews/${id}/next`, { method: 'POST', body: { followUp } }),
+  /** End mode: every answer goes in ONE request; the server saves, evaluates and returns the report. */
+  submitAll: (id: string, answers: { questionId: string; answerText: string; answerMode: 'text' | 'voice'; duration: number; skipped: boolean }[]) =>
+    request<{ report: Report }>(`/interviews/${id}/submit-all`, { method: 'POST', body: { answers } }),
   complete: (id: string) => request<{ report: Report }>(`/interviews/${id}/complete`, { method: 'POST' }),
   report: (id: string) => request<{ report: Report }>(`/interviews/${id}/report`),
 };

@@ -44,7 +44,7 @@ function Panel() {
   const cards: [string, string | number][] = [
     ['Total users', stats.users], ['New today', stats.newToday], ['New (7 days)', stats.newThisWeek],
     ['Interviews', `${stats.completed}/${stats.interviews} done`], ['Average score', stats.averageScore],
-    ['AI calls (24h)', stats.aiLast24h], ['AI calls total', stats.aiCalls], ['AI failure rate', `${failRate}%`],
+    ['AI calls (24h)', stats.aiLast24h], ['AI calls total', stats.aiCalls], ['Question sets reused (cache)', stats.cacheHits], ['AI failure rate', `${failRate}%`],
   ];
 
   return (
