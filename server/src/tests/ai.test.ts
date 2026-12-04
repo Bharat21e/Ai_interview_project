@@ -42,7 +42,7 @@ describe('Mock provider flow', () => {
   it('gives up with a 502 AppError after bounded retries on invalid output', async () => {
     setProviderForTests({ name: 'broken', generateJson: async () => '{"nope":true}' });
     await expect(
-      generateValidated({ task: 'summary', system: '', prompt: '', context: {} }, questionsSchema, 2),
+      generateValidated({ task: 'summary', system: '', prompt: '', context: {} }, questionsSchema, ),
     ).rejects.toMatchObject({ status: 502 });
     setProviderForTests(null);
   });
