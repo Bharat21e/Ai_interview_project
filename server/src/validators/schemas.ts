@@ -26,9 +26,10 @@ export const profileSchema = z.object({
 export const createInterviewSchema = z.object({
   role: z.string().trim().min(2).max(80),
   difficulty: z.enum(['beginner', 'intermediate', 'advanced']),
-  interviewType: z.enum(['technical', 'hr', 'behavioural', 'mixed']),
+  interviewType: z.enum(['technical', 'hr', 'behavioural', 'mixed', 'full']),
   duration: z.coerce.number().int().min(5).max(120),
   totalQuestions: z.coerce.number().int().min(1).max(20),
+  evaluationMode: z.enum(['live', 'end']).default('end'),
   skills: skills.default([]),
   resumeContext: z.string().max(5000).optional().default(''),
 });
@@ -45,6 +46,21 @@ export const answerSchema = z
     message: 'Answer cannot be empty (or mark the question as skipped)',
     path: ['answerText'],
   });
+
+/** All answers of the interview, sent together in ONE request when the candidate finishes ("feedback at the end" mode). */
+export const submitAllSchema = z.object({
+  answers: z
+    .array(
+      z.object({
+        questionId: objectId,
+        answerText: z.string().max(5000).default(''),
+        answerMode: z.enum(['text', 'voice']).default('text'),
+        duration: z.coerce.number().int().min(0).max(7200).default(0),
+        skipped: z.boolean().default(false),
+      }),
+    )
+    .max(40),
+});
 
 export const nextSchema = z.object({ followUp: z.boolean().default(false) });
 

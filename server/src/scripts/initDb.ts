@@ -7,11 +7,11 @@
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { connectDB, disconnectDB } from '../config/db';
-import { Answer, Evaluation, Interview, Question, Report, UsageLog, User } from '../models';
+import { Answer, Evaluation, Interview, Question, Report, UsageLog, User, QuestionSet } from '../models';
 
 async function main() {
   await connectDB();
-  const models = [User, Interview, Question, Answer, Evaluation, Report, UsageLog];
+  const models = [User, Interview, Question, Answer, Evaluation, Report, UsageLog, QuestionSet];
 
   for (const m of models) {
     await m.createCollection().catch(() => undefined); // ignore "already exists"

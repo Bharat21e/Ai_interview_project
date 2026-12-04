@@ -17,6 +17,13 @@ describe('API basics (no database needed)', () => {
     expect((await request(app).patch('/api/admin/users/507f1f77bcf86cd799439011').send({ role: 'admin' })).status).toBe(401);
   });
 
+  it('protects the submit-all route and validates its body', async () => {
+    expect((await request(app).post('/api/interviews/507f1f77bcf86cd799439011/submit-all').send({ answers: [] })).status).toBe(401);
+    const { submitAllSchema } = await import('../validators/schemas');
+    expect(submitAllSchema.safeParse({ answers: [{ questionId: '507f1f77bcf86cd799439011', answerText: 'x' }] }).success).toBe(true);
+    expect(submitAllSchema.safeParse({ answers: [{ questionId: 'bad' }] }).success).toBe(false);
+  });
+
   it('validates registration input', async () => {
     const res = await request(app).post('/api/auth/register').send({ name: 'A', email: 'bad', password: '123' });
     expect(res.status).toBe(400);

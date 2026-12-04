@@ -6,7 +6,7 @@ const questionSchema = new Schema(
     questionText: { type: String, required: true, maxlength: 800 },
     topic: { type: String, required: true, maxlength: 80 },
     difficulty: { type: String, enum: ['beginner', 'intermediate', 'advanced'], required: true },
-    questionType: { type: String, enum: ['technical', 'hr', 'behavioural'], required: true },
+    questionType: { type: String, enum: ['technical', 'hr', 'behavioural', 'coding'], required: true },
     expectedConcepts: { type: [String], default: [] },
     order: { type: Number, required: true },
     isFollowUp: { type: Boolean, default: false },

@@ -1,7 +1,7 @@
 import { HydratedDocument, InferSchemaType, Schema, model } from 'mongoose';
 
 export const DIFFICULTIES = ['beginner', 'intermediate', 'advanced'] as const;
-export const INTERVIEW_TYPES = ['technical', 'hr', 'behavioural', 'mixed'] as const;
+export const INTERVIEW_TYPES = ['technical', 'hr', 'behavioural', 'mixed', 'full'] as const;
 
 const interviewSchema = new Schema(
   {
@@ -12,6 +12,8 @@ const interviewSchema = new Schema(
     duration: { type: Number, required: true, min: 5, max: 120 }, // minutes
     skills: { type: [String], default: [] },
     resumeContext: { type: String, default: '', maxlength: 5000 },
+    // live = AI feedback after every answer; end = answers are saved and ALL are evaluated in one AI call at the end
+    evaluationMode: { type: String, enum: ['live', 'end'], default: 'live' },
     status: { type: String, enum: ['draft', 'in_progress', 'completed'], default: 'draft' },
     totalQuestions: { type: Number, required: true, min: 1, max: 40 },
     currentOrder: { type: Number, default: 0 }, // 0-based index of the active question

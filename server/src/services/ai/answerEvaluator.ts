@@ -8,6 +8,7 @@ export interface EvaluationInput {
   questionText: string;
   expectedConcepts: string[];
   answerText: string;
+  questionType?: string;
 }
 
 /** overallScore is computed by US (0-100), never trusted from the model. */

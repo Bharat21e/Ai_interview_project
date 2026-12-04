@@ -13,7 +13,7 @@ export const questionsSchema = z.object({
         questionText: z.string().trim().min(5).max(600),
         topic: z.string().trim().min(1).max(80),
         difficulty: level.optional(),
-        questionType: z.enum(['technical', 'hr', 'behavioural']),
+        questionType: z.enum(['technical', 'hr', 'behavioural', 'coding']),
         expectedConcepts: concepts,
       }),
     )
@@ -44,3 +44,11 @@ export const summarySchema = z.object({ summary: z.string().trim().min(10).max(1
 
 export type GeneratedQuestion = z.infer<typeof questionsSchema>['questions'][number];
 export type EvaluationResult = z.infer<typeof evaluationSchema>;
+
+// One AI call evaluates many answers. The id is a short label we sent ("1", "2", ...), never a database id.
+export const batchEvaluationSchema = z.object({
+  evaluations: z
+    .array(evaluationSchema.extend({ id: z.union([z.string(), z.number()]).transform(String) }))
+    .min(1)
+    .max(40),
+});

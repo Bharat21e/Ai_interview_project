@@ -7,7 +7,7 @@ import { fullPlan } from '@/lib/plan';
 import { interviewApi } from '@/services/api';
 import { useAuth } from '@/store/AuthContext';
 
-const ROLES = ['React Developer', 'MERN Developer', 'JavaScript Developer', 'Node.js Developer', 'Frontend Developer', 'Full-Stack Developer', 'Backend Developer'];
+const ROLES = ['React Developer', 'MERN Developer', 'JavaScript Developer', 'Node.js Developer', 'Frontend Developer', 'Full-Stack Developer', 'Backend Developer','Next.js Developer','AI developer'];
 
 function Content() {
   const { user } = useAuth();
@@ -58,7 +58,30 @@ function Content() {
           <div><label htmlFor="duration" className="label">Time limit (minutes)</label>
             <input id="duration" type="number" min={5} max={120} className="input" value={form.duration} onChange={set('duration')} /></div>
           <div><label htmlFor="count" className="label">Number of questions</label>
-            <input id="count" type="number" min={1} max={20} className="input" value={form.totalQuestions} onChange={set('totalQuestions')} /></div>
+            {/* <input id="count" type="number" min={1} max={20} className="input" value={form.totalQuestions} onChange={set('totalQuestions')} />*/}
+          <select id="count" className="input" value={form.totalQuestions} onChange={set('totalQuestions')}>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+            <option value="7">7</option>
+            <option value="8">8</option>
+            <option value="9">9</option>
+            <option value="10">10</option>
+            <option value="11">11</option>
+            <option value="12">12</option>
+            <option value="13">13</option>
+            <option value="14">14</option>
+            <option value="15">15</option>
+            <option value="16">16</option>
+            <option value="17">17</option>
+            <option value="18">18</option>
+            <option value="19">19</option>
+            <option value="20">20</option>
+          </select>
+          </div>
         </div>
         {form.interviewType === 'full' && <p className="alert-info sm:col-span-2">Full interview: {Number(form.totalQuestions)} questions ({fullPlan(Number(form.totalQuestions))}). All questions are fetched in one request, and all your answers are scored together at the end.</p>}
         <div><label htmlFor="mode" className="label">When do you want feedback?</label>
