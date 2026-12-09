@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
 export const idParam = z.object({ id: objectId });
 
-const skills = z.array(z.string().trim().min(1).max(40)).max(15);
+const skills = z.array(z.string().trim().min(1).max(200)).max(15);
 
 export const registerSchema = z.object({
   name: z.string().trim().min(2).max(80),
