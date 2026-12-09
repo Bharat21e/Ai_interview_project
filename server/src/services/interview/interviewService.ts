@@ -2,8 +2,9 @@ import { Answer, Evaluation, Interview, Question } from '../../models';
 import type { InterviewDoc } from '../../models/Interview';
 import { AppError } from '../../utils/AppError';
 import { computeOverall, evaluateAnswer } from '../ai/answerEvaluator';
+import { evaluateBatch } from '../ai/batchEvaluator';
 import { generateFollowUp } from '../ai/followUpGenerator';
-import { generateQuestions } from '../ai/questionGenerator';
+import { getQuestionsForInterview } from './questionCacheService';
 import { createReport } from '../report/reportService';
 
 
@@ -39,18 +40,25 @@ export async function getDetail(interview: InterviewDoc) {
   };
 }
 
-export async function startInterview(interview: InterviewDoc) {
-  if (interview.status !== 'draft') throw new AppError(409, 'Interview already started');
+// Interviews that are being started right now. A second start request (double click, page refresh, React dev mode)
+// waits for the first one instead of failing with "already started" or asking the AI again.
+const starting = new Map<string, Promise<Awaited<ReturnType<typeof getDetail>>>>();
+
+export function startInterview(interview: InterviewDoc) {
+  const key = String(interview._id);
+  const running = starting.get(key);
+  if (running) return running;
+  const job = doStart(interview).finally(() => starting.delete(key));
+  starting.set(key, job);
+  return job;
+}
+
+async function doStart(interview: InterviewDoc) {
+  // Already started (or finished): not an error. Just return where the interview is now.
+  if (interview.status !== 'draft') return getDetail(interview);
 
   // Generate first (can fail) -> only then change state.
-  const generated = await generateQuestions({
-    role: interview.role,
-    difficulty: interview.difficulty,
-    interviewType: interview.interviewType,
-    skills: interview.skills,
-    count: interview.totalQuestions,
-    resumeContext: interview.resumeContext,
-  });
+  const generated = await getQuestionsForInterview(interview); // saved set from the database, or ONE AI request
 
   // Atomic draft -> in_progress switch prevents double-start races.
   const started = await Interview.findOneAndUpdate(
@@ -58,7 +66,10 @@ export async function startInterview(interview: InterviewDoc) {
     { status: 'in_progress', startedAt: new Date(), currentOrder: 0, totalQuestions: generated.length },
     { new: true },
   );
-  if (!started) throw new AppError(409, 'Interview already started');
+  if (!started) { // someone else started it a moment ago: return the current state
+    const fresh = await Interview.findById(interview._id);
+    return getDetail(fresh ?? interview);
+  }
 
   await Question.insertMany(
     generated.map((q, i) => ({ ...q, interviewId: interview._id, order: i })),
@@ -80,15 +91,20 @@ export async function submitAnswer(
   }
 
   const empty = { technicalAccuracy: 0, conceptUnderstanding: 0, problemSolving: 0, communication: 0, relevance: 0 };
+  // live mode: evaluate now. end mode: just save the answer; everything is evaluated together when the interview finishes.
+  const live = interview.evaluationMode !== 'end';
   const result = input.skipped
     ? { scores: empty, strengths: [], improvements: ['Question skipped.'], missingConcepts: question.expectedConcepts, improvedAnswer: '', overallScore: 0 }
-    : await evaluateAnswer({
-        role: interview.role,
-        difficulty: interview.difficulty,
-        questionText: question.questionText,
-        expectedConcepts: question.expectedConcepts,
-        answerText: input.answerText,
-      });
+    : live
+      ? await evaluateAnswer({
+          role: interview.role,
+          difficulty: interview.difficulty,
+          questionText: question.questionText,
+          questionType: question.questionType,
+          expectedConcepts: question.expectedConcepts,
+          answerText: input.answerText,
+        })
+      : null;
 
   const answer = await Answer.create({
     interviewId: interview._id,
@@ -98,17 +114,19 @@ export async function submitAnswer(
     duration: input.duration,
     skipped: input.skipped,
   });
-  const evaluation = await Evaluation.create({
-    answerId: answer._id,
-    scores: result.scores,
-    strengths: result.strengths,
-    improvements: result.improvements,
-    missingConcepts: result.missingConcepts,
-    improvedAnswer: result.improvedAnswer,
-    overallScore: input.skipped ? 0 : computeOverall(result.scores),
-  });
+  const evaluation = result
+    ? await Evaluation.create({
+        answerId: answer._id,
+        scores: result.scores,
+        strengths: result.strengths,
+        improvements: result.improvements,
+        missingConcepts: result.missingConcepts,
+        improvedAnswer: result.improvedAnswer,
+        overallScore: input.skipped ? 0 : computeOverall(result.scores),
+      })
+    : null;
 
-  return { answer: answer.toJSON(), evaluation: evaluation.toJSON(), expectedConcepts: question.expectedConcepts };
+  return { answer: answer.toJSON(), evaluation: evaluation ? evaluation.toJSON() : null, expectedConcepts: question.expectedConcepts };
 }
 
 /** Move to the next question, or insert an AI follow-up right after the current one. */
@@ -155,12 +173,94 @@ export async function nextQuestion(interview: InterviewDoc, followUp: boolean) {
   return { done: false, ...(await getDetail(interview)) };
 }
 
-export async function completeInterview(interview: InterviewDoc) {
+/** End mode: evaluate every answer that has no evaluation yet, in ONE AI call (plus a retry for any the AI skipped). */
+async function evaluatePending(interview: InterviewDoc) {
+  const answers = await Answer.find({ interviewId: interview._id, skipped: false }).lean();
+  const have = new Set((await Evaluation.find({ answerId: { $in: answers.map((a) => a._id) } }).select('answerId').lean()).map((e) => String(e.answerId)));
+  const todo = answers.filter((a) => !have.has(String(a._id)));
+  if (!todo.length) return;
+
+  const questions = await Question.find({ _id: { $in: todo.map((a) => a.questionId) } }).lean();
+  const qById = new Map(questions.map((q) => [String(q._id), q]));
+  const rows = todo.flatMap((a) => { const q = qById.get(String(a.questionId)); return q ? [{ a, q }] : []; });
+
+  const items = rows.map(({ a, q }, i) => ({ id: String(i + 1), questionText: q.questionText, questionType: q.questionType, expectedConcepts: q.expectedConcepts, answerText: a.answerText }));
+  const results = await evaluateBatch({ role: interview.role, difficulty: interview.difficulty }, items);
+
+  await Evaluation.insertMany(
+    rows.map(({ a }, i) => {
+      const r = results.get(String(i + 1))!;
+      return { answerId: a._id, scores: r.scores, strengths: r.strengths, improvements: r.improvements, missingConcepts: r.missingConcepts, improvedAnswer: r.improvedAnswer, overallScore: r.overallScore };
+    }),
+    { ordered: false },
+  ).catch((e: any) => { if (e?.code !== 11000 && !e?.writeErrors) throw e; }); // ignore "already saved"
+}
+
+const inFlight = new Map<string, Promise<unknown>>();
+
+/** Finish the interview. Double-clicks share one run, so the AI is only asked once. */
+export function completeInterview(interview: InterviewDoc) {
+  const key = String(interview._id);
+  const running = inFlight.get(key);
+  if (running) return running as ReturnType<typeof runComplete>;
+  const p = runComplete(interview).finally(() => inFlight.delete(key));
+  inFlight.set(key, p);
+  return p;
+}
+
+async function runComplete(interview: InterviewDoc) {
   if (interview.status === 'draft') throw new AppError(409, 'Start the interview first');
   if (interview.status === 'in_progress') {
+    // Evaluate BEFORE marking completed: if the AI fails, the interview stays open and "Finish" can simply be pressed again.
+    if (interview.evaluationMode === 'end') await evaluatePending(interview);
     interview.status = 'completed';
     interview.completedAt = new Date();
     await interview.save();
   }
   return createReport(interview); // idempotent (upsert)
+}
+
+/**
+ * End mode, one request: the browser kept every answer in one JSON object and sends it all now.
+ * We validate, save all answers in one database write, evaluate everything in ONE AI request, and build the report.
+ * Safe to call again after a failure: answers that were already saved are skipped.
+ */
+export async function submitAllAnswers(
+  interview: InterviewDoc,
+  input: { answers: { questionId: string; answerText: string; answerMode: 'text' | 'voice'; duration: number; skipped: boolean }[] },
+) {
+  if (interview.status === 'completed') return completeInterview(interview); // already finished: return the same report
+  if (interview.status !== 'in_progress') throw new AppError(409, 'Start the interview first');
+  if (interview.evaluationMode !== 'end') throw new AppError(400, 'Sending all answers at once is only for "feedback at the end" interviews');
+
+  const questions = await Question.find({ interviewId: interview._id }).lean();
+  const qById = new Map(questions.map((q) => [String(q._id), q]));
+  const saved = new Set((await Answer.find({ interviewId: interview._id }).select('questionId').lean()).map((a) => String(a.questionId)));
+
+  // Only questions of THIS interview count. If a question appears twice the last answer wins; already-saved ones are kept.
+  const byQuestion = new Map<string, (typeof input.answers)[number]>();
+  for (const a of input.answers) if (qById.has(a.questionId)) byQuestion.set(a.questionId, a);
+  const fresh = [...byQuestion.values()].filter((a) => !saved.has(a.questionId));
+
+  if (fresh.length) {
+    await Answer.insertMany(
+      fresh.map((a) => {
+        const skipped = a.skipped || !a.answerText.trim(); // an empty answer counts as skipped
+        return { interviewId: interview._id, questionId: a.questionId, answerText: skipped ? '' : a.answerText, answerMode: a.answerMode, duration: a.duration, skipped };
+      }),
+      { ordered: false },
+    ).catch((e: any) => { if (e?.code !== 11000 && !e?.writeErrors) throw e; });
+  }
+
+  // Skipped questions score 0 without asking the AI.
+  const skippedAnswers = await Answer.find({ interviewId: interview._id, skipped: true }).lean();
+  const haveEval = new Set((await Evaluation.find({ answerId: { $in: skippedAnswers.map((a) => a._id) } }).select('answerId').lean()).map((e) => String(e.answerId)));
+  const zero = { technicalAccuracy: 0, conceptUnderstanding: 0, problemSolving: 0, communication: 0, relevance: 0 };
+  const zeroDocs = skippedAnswers.filter((a) => !haveEval.has(String(a._id))).map((a) => ({
+    answerId: a._id, scores: zero, strengths: [], improvements: ['Question skipped.'],
+    missingConcepts: qById.get(String(a.questionId))?.expectedConcepts ?? [], improvedAnswer: '', overallScore: 0,
+  }));
+  if (zeroDocs.length) await Evaluation.insertMany(zeroDocs, { ordered: false }).catch((e: any) => { if (e?.code !== 11000 && !e?.writeErrors) throw e; });
+
+  return completeInterview(interview); // ONE AI request for all answers, then the report
 }

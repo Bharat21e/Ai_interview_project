@@ -1,6 +1,7 @@
+import { buildPlan, interleave } from '../../utils/plan';
 import type { AIProvider, AIRequest } from './aiProvider';
 
-type Q = { questionText: string; topic: string; questionType: 'technical' | 'hr' | 'behavioural'; expectedConcepts: string[] };
+type Q = { questionText: string; topic: string; questionType: 'technical' | 'hr' | 'behavioural' | 'coding'; expectedConcepts: string[] };
 
 const TECH: Q[] = [
   { questionText: 'Explain the difference between let, const and var in JavaScript.', topic: 'JavaScript', questionType: 'technical', expectedConcepts: ['scope', 'hoisting', 'reassignment', 'temporal dead zone'] },
@@ -22,6 +23,27 @@ const BEH: Q[] = [
   { questionText: 'Give an example of when you had to learn a new technology quickly.', topic: 'Adaptability', questionType: 'behavioural', expectedConcepts: ['situation', 'approach', 'result', 'reflection'] },
 ];
 
+const q = (questionText: string, topic: string, questionType: Q['questionType'], expectedConcepts: string[]): Q => ({ questionText, topic, questionType, expectedConcepts });
+TECH.push(
+  q('What is a closure in JavaScript and where would you use one?', 'JavaScript', 'technical', ['lexical scope', 'function', 'private', 'callback']),
+  q('How do cookies and JWT tokens differ for authentication?', 'Authentication', 'technical', ['stateless', 'cookie', 'token', 'security']),
+  q('What is the difference between SQL and NoSQL databases?', 'Databases', 'technical', ['schema', 'relations', 'scalability', 'use case']),
+  q('How do props and state differ in React?', 'React', 'technical', ['immutable', 'parent', 'rerender', 'component']),
+);
+HR.push(q('How do you handle pressure and tight deadlines?', 'Work style', 'hr', ['prioritise', 'communication', 'example', 'calm']));
+BEH.push(
+  q('Describe a time you received critical feedback and what you did with it.', 'Growth', 'behavioural', ['situation', 'feedback', 'action', 'improvement']),
+  q('Tell me about a time you took the initiative without being asked.', 'Initiative', 'behavioural', ['situation', 'initiative', 'action', 'result']),
+);
+const CODE: Q[] = [
+  q('Write a function that reverses a string without using the built-in reverse method.', 'Coding: strings', 'coding', ['function', 'return', 'loop', 'string']),
+  q('Write a function that returns true if a string is a palindrome.', 'Coding: strings', 'coding', ['function', 'return', 'lowercase', 'compare']),
+  q('Write a function that finds the largest number in an array.', 'Coding: arrays', 'coding', ['function', 'return', 'array', 'max']),
+  q('Write a function that removes duplicate values from an array.', 'Coding: arrays', 'coding', ['function', 'return', 'set', 'array']),
+  q('Write a function that counts how many times each word appears in a sentence.', 'Coding: objects', 'coding', ['function', 'split', 'object', 'count']),
+];
+const POOLS: Record<string, Q[]> = { technical: TECH, hr: HR, behavioural: BEH, coding: CODE };
+
 const clamp = (n: number) => Math.max(0, Math.min(10, Math.round(n)));
 
 /** Deterministic offline provider so the whole app works without an API key. */
@@ -32,42 +54,18 @@ export class MockProvider implements AIProvider {
     switch (task) {
       case 'questions': {
         const { interviewType, count, difficulty } = context;
-        const pool: Q[] =
-          interviewType === 'technical' ? TECH
-          : interviewType === 'hr' ? HR
-          : interviewType === 'behavioural' ? BEH
-          : [TECH[0], HR[0], TECH[1], BEH[0], TECH[2], HR[1], TECH[3], BEH[1], TECH[4], HR[2], TECH[5], BEH[2], HR[3]];
-        const questions = Array.from({ length: count }, (_, i) => ({ ...pool[i % pool.length], difficulty }));
+        const used: Record<string, number> = {};
+        const questions = interleave(buildPlan(interviewType, count)).map((cat) => {
+          const pool = POOLS[cat];
+          const n = (used[cat] = (used[cat] ?? -1) + 1);
+          return { ...pool[n % pool.length], difficulty };
+        });
         return { questions };
       }
-      case 'evaluation': {
-        const { expectedConcepts, answerText } = context as { expectedConcepts: string[]; answerText: string };
-        const text = answerText.toLowerCase();
-        const words = answerText.trim().split(/\s+/).filter(Boolean).length;
-        const hit = expectedConcepts.filter((c) => text.includes(c.toLowerCase()));
-        const missing = expectedConcepts.filter((c) => !text.includes(c.toLowerCase()));
-        const coverage = expectedConcepts.length ? hit.length / expectedConcepts.length : 0;
-        const length = Math.min(words / 60, 1);
-        return {
-          scores: {
-            technicalAccuracy: clamp(2 + coverage * 7),
-            conceptUnderstanding: clamp(2 + coverage * 7.5),
-            problemSolving: clamp(2 + length * 5 + coverage * 3),
-            communication: clamp(3 + length * 6),
-            relevance: clamp(2 + coverage * 8),
-          },
-          strengths: [
-            ...(hit.length ? [`You covered: ${hit.join(', ')}.`] : []),
-            ...(words >= 40 ? ['Your answer had enough detail to follow your reasoning.'] : []),
-          ].slice(0, 5),
-          improvements: [
-            ...(words < 40 ? ['Add more detail and a concrete example.'] : []),
-            ...(missing.length ? ['Structure your answer: definition, how it works, example, trade-offs.'] : []),
-          ],
-          missingConcepts: missing,
-          improvedAnswer: `A strong answer would clearly explain ${expectedConcepts.join(', ')}, give a short real-world example, and finish with a trade-off or best practice.`,
-        };
-      }
+      case 'evaluation':
+        return mockEvaluate(context.expectedConcepts, context.answerText);
+      case 'batchEvaluation':
+        return { evaluations: (context.items as any[]).map((i) => ({ id: i.id, ...mockEvaluate(i.expectedConcepts, i.answerText) })) };
       case 'followUp': {
         const { topic } = context;
         return {
@@ -82,4 +80,32 @@ export class MockProvider implements AIProvider {
       }
     }
   }
+}
+
+function mockEvaluate(expectedConcepts: string[], answerText: string) {
+  const text = answerText.toLowerCase();
+  const words = answerText.trim().split(/\s+/).filter(Boolean).length;
+  const hit = expectedConcepts.filter((c) => text.includes(c.toLowerCase()));
+  const missing = expectedConcepts.filter((c) => !text.includes(c.toLowerCase()));
+  const coverage = expectedConcepts.length ? hit.length / expectedConcepts.length : 0;
+  const length = Math.min(words / 60, 1);
+  return {
+    scores: {
+      technicalAccuracy: clamp(2 + coverage * 7),
+      conceptUnderstanding: clamp(2 + coverage * 7.5),
+      problemSolving: clamp(2 + length * 5 + coverage * 3),
+      communication: clamp(3 + length * 6),
+      relevance: clamp(2 + coverage * 8),
+    },
+    strengths: [
+      ...(hit.length ? [`You covered: ${hit.join(', ')}.`] : []),
+      ...(words >= 40 ? ['Your answer had enough detail to follow your reasoning.'] : []),
+    ].slice(0, 5),
+    improvements: [
+      ...(words < 40 ? ['Add more detail and a concrete example.'] : []),
+      ...(missing.length ? ['Structure your answer: definition, how it works, example, trade-offs.'] : []),
+    ],
+    missingConcepts: missing,
+    improvedAnswer: `A strong answer would clearly explain ${expectedConcepts.join(', ')}, give a short real-world example, and finish with a trade-off or best practice.`,
+  };
 }

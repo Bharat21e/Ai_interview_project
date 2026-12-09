@@ -5,3 +5,4 @@ export { Answer } from './Answer';
 export { Evaluation } from './Evaluation';
 export { Report } from './Report';
 export { UsageLog } from './UsageLog';
+export { QuestionSet } from './QuestionSet';

@@ -16,9 +16,9 @@ export const stats = asyncHandler(async (_req, res) => {
     Interview.countDocuments(),
     Interview.countDocuments({ status: 'completed' }),
     Report.aggregate([{ $group: { _id: null, avg: { $avg: '$overallScore' } } }]),
-    UsageLog.countDocuments(),
+    UsageLog.countDocuments({ provider: { $ne: 'cache' } }),
     UsageLog.countDocuments({ success: false }),
-    UsageLog.countDocuments({ createdAt: { $gte: new Date(Date.now() - DAY) } }),
+    UsageLog.countDocuments({ createdAt: { $gte: new Date(Date.now() - DAY) }, provider: { $ne: 'cache' } }),
     // Which course/role do people practise most? (case-insensitive grouping)
     Interview.aggregate([
       { $group: { _id: { $toLower: '$role' }, role: { $first: '$role' }, interviews: { $sum: 1 }, users: { $addToSet: '$userId' } } },
@@ -27,8 +27,9 @@ export const stats = asyncHandler(async (_req, res) => {
       { $limit: 8 },
     ]),
   ]);
+  const cacheHits = await UsageLog.countDocuments({ provider: 'cache' });
   res.json({
-    users, admins, newToday, newThisWeek, interviews, completed,
+    cacheHits, users, admins, newToday, newThisWeek, interviews, completed,
     averageScore: Math.round(avg[0]?.avg ?? 0), aiCalls, aiFailures, aiLast24h, popularRoles,
   });
 });
@@ -87,12 +88,12 @@ export const usage = asyncHandler(async (_req, res) => {
   const since = new Date(Date.now() - 14 * DAY);
   const [daily, byTask] = await Promise.all([
     UsageLog.aggregate([
-      { $match: { createdAt: { $gte: since } } },
+      { $match: { createdAt: { $gte: since }, provider: { $ne: 'cache' } } },
       { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, calls: { $sum: 1 }, failures: { $sum: { $cond: ['$success', 0, 1] } }, avgMs: { $avg: '$durationMs' } } },
       { $sort: { _id: 1 } },
     ]),
     UsageLog.aggregate([
-      { $match: { createdAt: { $gte: since } } },
+      { $match: { createdAt: { $gte: since }, provider: { $ne: 'cache' } } },
       { $group: { _id: '$task', calls: { $sum: 1 }, failures: { $sum: { $cond: ['$success', 0, 1] } } } },
     ]),
   ]);
@@ -101,3 +102,4 @@ export const usage = asyncHandler(async (_req, res) => {
     byTask: byTask.map((t) => ({ task: t._id, calls: t.calls, failures: t.failures })),
   });
 });
+

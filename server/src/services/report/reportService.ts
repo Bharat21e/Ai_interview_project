@@ -40,7 +40,7 @@ export async function createReport(interview: { _id: any; userId: any; role: str
   let summary = `You scored ${overallScore}/100 in this ${interview.role} interview. Review the recommended topics and try again to track progress.`;
   try {
     const { system, prompt } = summaryPrompt({ role: interview.role, overallScore, topicScores });
-    summary = (await generateValidated({ task: 'summary', system, prompt, context: { role: interview.role, overallScore } }, summarySchema, 2)).summary;
+    summary = (await generateValidated({ task: 'summary', system, prompt, context: { role: interview.role, overallScore } }, summarySchema)).summary;
   } catch {
     /* fallback summary above is fine; report must never fail because of the AI */
   }

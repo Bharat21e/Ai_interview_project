@@ -40,6 +40,11 @@ export const complete = asyncHandler(async (req, res) => {
   res.json({ report });
 });
 
+export const submitAll = asyncHandler(async (req, res) => {
+  const report = await svc.submitAllAnswers(await svc.getOwned(req.params.id, uid(req)), req.body);
+  res.json({ report });
+});
+
 export const report = asyncHandler(async (req, res) => {
   const interview = await svc.getOwned(req.params.id, uid(req));
   const doc = await Report.findOne({ interviewId: interview._id }).lean();
